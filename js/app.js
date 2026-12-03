@@ -105,7 +105,7 @@ function visibleMail() {
   });
 }
 
-function selectView(next, focusHeading = true) {
+function selectView(next, focusHeading = true, messageId = null) {
   const previous = view;
   view = next;
   if (previous !== view) announce('');
@@ -121,7 +121,7 @@ function selectView(next, focusHeading = true) {
     else nav.removeAttribute('aria-current');
   }
   if (mailboxView) {
-    if (previous !== view) selectedId = visibleMail()[0]?.id ?? null;
+    if (previous !== view) selectedId = messageId ?? visibleMail()[0]?.id ?? null;
     renderMailbox();
   }
   if (view === 'dashboard') renderDashboard();
@@ -202,13 +202,33 @@ function report(analysis, title, hostname, guidance = false) {
   }
 
   const facts = element('dl', 'facts');
-  for (const [term, value] of [['Score heuristique', analysis.score + ' / 100'], ['Domaine réel', hostname]]) {
+  const fields = [['Score heuristique', analysis.score + ' / 100'], ['Domaine réel', hostname]];
+  if (analysis.protocol) {
+    fields.push(['Protocole et port', analysis.protocol.slice(0, -1).toUpperCase() + ' · ' + analysis.port],
+      ['Chemin', analysis.path], ['Paramètres dans l’adresse', analysis.parameterCount]);
+    const reference = analysis.rules.find(rule => rule.reference)?.reference;
+    if (reference) fields.push(['Domaine officiel de comparaison', reference]);
+  }
+  for (const [term, value] of fields) {
     const cell = element('div');
     cell.append(element('dt', null, term), element('dd', null, value));
     facts.append(cell);
   }
   section.append(facts);
-  if (analysis.rules.length) {
+  if (analysis.hasUserInfo) {
+    section.append(element('p', 'url-attention', 'Attention au signe @ : les informations qui le précèdent peuvent prêter à confusion. La destination est ' + hostname + '.'));
+  }
+  if (analysis.protocol) {
+    section.append(headingWithIcon('Contrôles de l’adresse', 'search'));
+    const checks = element('ul', 'rules url-checks');
+    for (const [id, label] of [['imitation', 'Imitation d’une marque connue'], ['ip', 'Adresse IP comme hôte'], ['http', 'Connexion HTTP sans HTTPS']]) {
+      const match = analysis.rules.find(rule => rule.id === id);
+      const row = element('li');
+      row.append(element('span', null, label), element('span', match ? 'triggered' : 'muted', match ? 'Détecté · +' + match.points : 'Non détecté'));
+      checks.append(row);
+    }
+    section.append(checks);
+  } else if (analysis.rules.length) {
     const reasons = element('ul', 'rules');
     for (const rule of analysis.rules) {
       const row = element('li');
@@ -306,6 +326,47 @@ function renderReader(email) {
     report(email.analysis, 'Rapport d’analyse', domainText, true), actions);
 }
 
+function dashboardMessages() {
+  const section = element('section', 'panel dashboard-messages');
+  section.append(headingWithIcon('Messages par score décroissant', 'mail'));
+  const label = element('label', null, 'Afficher');
+  const select = element('select');
+  for (const [value, title] of [['all', 'Tous les messages'], ...Object.entries(levels), ['reported', 'Messages signalés']]) {
+    const option = element('option', null, title);
+    option.value = value;
+    select.append(option);
+  }
+  label.append(select);
+  const list = element('div', 'ranked-list');
+  function updateList() {
+    list.replaceChildren();
+    const filtered = mail.filter(email => select.value === 'all' || select.value === email.analysis.level ||
+      (select.value === 'reported' && isSet(email, 'reported')));
+    filtered.sort((a, b) => b.analysis.score - a.analysis.score);
+    for (const email of filtered) {
+      const item = element('button', 'ranked-message');
+      item.type = 'button';
+      const details = element('span', 'ranked-details');
+      const status = [email.sender];
+      if (isSet(email, 'reported')) status.push('Signalé');
+      if (isSet(email, 'deleted')) status.push('Corbeille');
+      details.append(element('strong', null, email.subject), element('small', 'muted', status.join(' · ')));
+      item.append(details, badge(email.analysis.level, levels[email.analysis.level] + ' · ' + email.analysis.score + '/100'));
+      item.addEventListener('click', () => {
+        setState(email, 'read', true);
+        selectView(isSet(email, 'deleted') ? 'trash' : 'inbox', false, email.id);
+        get('message-subject').focus();
+      });
+      list.append(item);
+    }
+    if (!filtered.length) list.append(element('p', 'muted', 'Aucun message pour cette sélection.'));
+  }
+  select.addEventListener('change', updateList);
+  updateList();
+  section.append(label, list);
+  return section;
+}
+
 function renderDashboard() {
   const panel = get('dashboard');
   panel.replaceChildren();
@@ -328,6 +389,23 @@ function renderDashboard() {
     cards.append(card);
   }
   panel.append(cards, element('p', 'muted dashboard-note', 'Les statistiques couvrent tous les mails fictifs, y compris la corbeille. Le compteur « Mails suspects » correspond aux scores de 30 à 59.'));
+  const layout = element('div', 'dashboard-grid');
+  const distribution = element('section', 'panel distribution');
+  distribution.append(headingWithIcon('Répartition des risques', 'chart'));
+  for (const [level, label] of Object.entries(levels)) {
+    const count = mail.filter(email => email.analysis.level === level).length;
+    const row = element('div', 'risk-row ' + level);
+    const caption = element('div');
+    caption.append(element('span', null, label), element('strong', null, count + ' / ' + mail.length));
+    const bar = element('progress');
+    bar.max = mail.length || 1;
+    bar.value = count;
+    bar.setAttribute('aria-label', label);
+    row.append(caption, bar);
+    distribution.append(row);
+  }
+  layout.append(distribution, dashboardMessages());
+  panel.append(layout);
 }
 
 for (const nav of document.querySelectorAll('[data-view]')) {
@@ -341,6 +419,13 @@ get('scanner-form').addEventListener('submit', event => {
   else get('scan-input').removeAttribute('aria-invalid');
   get('scan-result').replaceChildren(report(analysis, 'Résultat du scanner', analysis.hostname, true));
 });
+
+for (const example of document.querySelectorAll('[data-example]')) {
+  example.addEventListener('click', () => {
+    get('scan-input').value = example.dataset.example;
+    get('scanner-form').requestSubmit();
+  });
+}
 
 get('scan-input').addEventListener('input', () => {
   get('scan-input').removeAttribute('aria-invalid');

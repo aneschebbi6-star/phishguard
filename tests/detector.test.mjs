@@ -33,6 +33,17 @@ test('distingue les adresses non analysables des résultats à risque faible', (
   }
 });
 
+test('décompose la destination et explique le domaine de référence', () => {
+  const url = analyzeUrl('https://client@colis-atlas.example.livraison.example:8443/suivi?id=1&id=2');
+  assert.equal(url.hostname, 'colis-atlas.example.livraison.example');
+  assert.equal(url.hasUserInfo, true);
+  assert.equal(url.port, '8443');
+  assert.equal(url.path, '/suivi');
+  assert.equal(url.parameterCount, 2);
+  assert.equal(url.rules[0].reference, 'colis-atlas.example');
+  assert.equal(analyzeUrl('https://colis-atlas.example/@client').hasUserInfo, false);
+});
+
 test('extrait les liens distincts et ignore la ponctuation des phrases', () => {
   assert.deepEqual(extractLinks('Consultez (https://rives.example/a(1)). https://rives.example/a(1). \n ftp://depot.example/'),
     ['https://rives.example/a(1)', 'ftp://depot.example/']);

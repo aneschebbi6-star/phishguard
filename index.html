@@ -80,6 +80,12 @@
             <button class="button primary" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>Analyser</button>
           </div>
           <p class="muted" id="scan-help">Collez une adresse absolue HTTP ou HTTPS. L’adresse reste dans cette page.</p>
+          <div class="scan-examples" role="group" aria-label="Analyser un exemple fictif">
+            <span>Essayer un exemple</span>
+            <button class="button secondary" type="button" data-example="https://agenda.universite-lumen.example/ateliers">Université</button>
+            <button class="button secondary" type="button" data-example="https://colis-atlas.example.livraison.example/creneau">Faux colis</button>
+            <button class="button secondary" type="button" data-example="http://192.0.2.18/assistance">Adresse IP</button>
+          </div>
         </form>
         <div id="scan-result" aria-live="polite"></div>
       </section>

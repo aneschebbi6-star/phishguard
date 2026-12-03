@@ -32,6 +32,7 @@ function imitationRule(hostname) {
     id: 'imitation',
     points: 30,
     label: 'Domaine évoquant ' + brand.name + ' hors de son domaine officiel',
+    reference: brand.domain,
   };
 }
 
@@ -62,7 +63,14 @@ export function analyzeUrl(input) {
   if (imitation) rules.push(imitation);
   if (/^(?:\[.+\]|\d+(?:\.\d+){3})$/u.test(hostname)) rules.push(ipRule);
   if (protocol === 'http:') rules.push(httpRule);
-  return { source, hostname, protocol, ...result(rules) };
+  return {
+    source, hostname, protocol,
+    port: parsed.port || (protocol === 'https:' ? '443' : '80'),
+    path: parsed.pathname,
+    hasUserInfo: Boolean(parsed.username || parsed.password),
+    parameterCount: parsed.searchParams.size,
+    ...result(rules),
+  };
 }
 
 function trimLink(link) {
